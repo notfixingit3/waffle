@@ -1,5 +1,5 @@
 # Stage 1: Build Tailwind CSS
-FROM --platform=$BUILDPLATFORM node:20-alpine AS tailwind
+FROM --platform=$BUILDPLATFORM node:25-alpine AS tailwind
 WORKDIR /app
 COPY backend/cmd/api/static/css/input.css ./cmd/api/static/css/
 COPY backend/templates ./templates
