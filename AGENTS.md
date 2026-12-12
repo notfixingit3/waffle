@@ -13,7 +13,7 @@ A mobile-first live spot board and admin tracking system. Not a payment processo
 ## Tech Stack
 
 - Docker + Docker Compose
-- Go backend (Gin) with server-rendered templates + Tailwind CSS
+- Go 1.26 backend (Gin) with server-rendered templates + Tailwind CSS
 - PostgreSQL
 - WebSockets for live updates
 
