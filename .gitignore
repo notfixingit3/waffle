@@ -30,3 +30,13 @@ backend/package-lock.json
 /f3-*.md
 /EOF
 *.sarif
+
+# Database backups (never commit production data)
+/backups/*.sql
+/backups/*.sql.gz
+
+# E2E test artifacts (Playwright)
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/
+e2e/blob-report/

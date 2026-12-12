@@ -16,8 +16,165 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 -
 
-### Removed
--
+## [v0.1.23-beta.10] - 2026-07-17
+
+### Added
+- **Buyer Card PNG Endpoint** — New `GET /buyer/:handle/card.png?format=story|square` endpoint serving a shareable PNG image of any buyer's waffle card, with disk caching and safe invalidation on winner/delete flows.
+- **og:image / twitter:card Wiring** — Buyer card page now includes `og:image` and `twitter:card` (`summary_large_image`) meta tags pointing at the card.png route, enabling link unfurl previews.
+- **Trophy Emoji Asset** — Twemoji trophy PNG embedded in share card assets (CC-BY 4.0, attribution in README).
+- **E2E Playwright Suite** — End-to-end test suite for buyer card PNG flow, including Instagram in-app browser compatibility checklist (tooling/docs).
+
+### Security
+- **Path-Traversal-Safe Buyer Cache Invalidation** — `InvalidateBuyerCardCache` uses `os.Root` semantics instead of `filepath.Join` + `os.Remove`, preventing stored path-traversal attacks via user-controlled Instagram handles.
+
+### Fixed
+- **Dockerfile Cache-Dir Fix** — Share card caching now works correctly in the container image by ensuring the cache directory exists before writes.
+
+## [v0.1.23-beta.9] - 2026-07-01
+
+### Added
+- **Admins Service Unit Tests** — Added Go unit tests in [admins_test.go](file:///Users/house/Documents/gitlab/waffle/backend/internal/services/admins_test.go) covering CRUD operations, profile/timezone updates, token generation, and reset token flows.
+- **Audit Log Service Unit Tests** — Added Go unit tests in [audit_log_test.go](file:///Users/house/Documents/gitlab/waffle/backend/internal/services/audit_log_test.go) verifying recording and filtering of admin action audits.
+- **Reports DB Isolation** — Added a `clearAllWafflesAndSpots` truncation helper in reports tests to prevent aggregate test values from being polluted by existing database records.
+
+### Fixed
+- **Password Reset Token Verification** — Fixed password reset token verification by replacing non-deterministic bcrypt hashing (which generated new random salts on lookup queries) with SHA-256 hashing.
+
+## [v0.1.23-beta.8] - 2026-07-01
+
+### Added
+- **Interactive SVG Monthly Activity Chart** — Fully responsive, interactive dual-axis combo chart featuring Waffles, Claims, and Revenue metrics, with toggleable visibility, dynamic hover cursor guideline, and detailed hover tooltips.
+- **Visual Timelines for Spot Velocity** — Timelines charting response times (Active Waffles) and overall cycle times (Completed Waffles) to make spot filling metrics easy to follow.
+- **Reporting Services Unit Test Suite** — New Go test coverage in [reports_test.go](file:///Users/house/Documents/gitlab/waffle/backend/internal/services/reports_test.go) verifying correctness of drought, power buyer, monthly activity, and spot velocity database queries.
+
+### Fixed
+- **Admin Report Tab Switcher** — Fixed broken tab click selectors by replacing `.tab-btn` with the correct `.tab` selector.
+- **Monthly Activity Date Boundary** — Fixed timezone-dependent month-boundary checks in tests by matching waffle creation times.
+
+## [v0.1.23-beta.7] - 2026-06-28
+
+### Fixed
+- **Unhandled error in font cleanup (G104)** — `CleanupShareCardFonts` now logs failures from `os.Remove` instead of silently discarding the error return.
+- **Unhandled errors in WebSocket handler (G104)** — All four `conn.SetReadDeadline` calls in the WebSocket connection handler now check the error return; failures in the initial setup and read loop return early, and failures inside ping/pong handlers are propagated to gorilla/websocket.
+
+## [v0.1.23-beta.6] - 2026-06-28
+
+### Security
+- **pgx SQL injection (GO-2026-5004)** — Upgraded `jackc/pgx/v5` from `v5.7.1` to `v5.9.2`. Switched `golang-migrate` from the pgx v4 database driver (`database/pgx`) to the pgx v5 driver (`database/pgx/v5`), eliminating `pgx/v4` as a dependency entirely and resolving both reported traces.
+
+### Changed
+- **GitHub Sponsors** — Added `notfixingit3` to `.github/FUNDING.yml` so the Sponsor button appears on the repo.
+
+## [v0.1.23-beta.5] - 2026-06-27
+
+### Added
+- **In-app toast notifications** — New `toast.js` utility (`AdminToast.error/success/warning/info`) provides DaisyUI-styled ephemeral toasts. Replaces all native browser `alert()` calls in admin pages.
+- **In-app confirm dialog** — `AdminConfirm.show()` added to `admin_base.html` using a DaisyUI modal `<dialog>`. Replaces native browser `confirm()` for mark-paid and release-spot flows.
+- **Bulk pay feedback** — Bulk pay now shows a success toast with the count of spots marked, an error toast for any individual failures, and a network-error toast on catch. Previously silent.
+
+### Changed
+- **Spot class consolidation** — `SPOT_BASE_CLASSES` and `SPOT_GRID_CLASSES` constants added to `spot-status-classes.js`. The WebSocket spot-update handler and `admin-spot-actions.js` now reference these instead of duplicating the full Tailwind class string.
+- **Spot color consistency fix** — Bulk pay and mark-paid were incorrectly setting `bg-error` on updated grid spots; now correctly uses `bg-error/10` to match the server-rendered template.
+- **CSRF header on admin API calls** — All `fetch()` calls in `admin-spot-actions.js` (pay, release, set-winner, change-winner, clear-winner) now send `X-CSRF-Token` read from the page `<meta>` tag, consistent with the existing CSRF middleware.
+- **Service worker asset list** — `share-message.js`, `spot-status-classes.js`, and `toast.js` added to `STATIC_ASSETS`; cache version bumped to `v6`.
+
+### Fixed
+- **Test DB isolation** — `TEST_DATABASE_URL` env var used in CI and local test runs to prevent tests from touching dev/prod databases. `DATABASE_URL` is cleared in `TestMain` when `TEST_DATABASE_URL` is unset.
+- **`pool.Close()` hang** — Removed `db.Pool.Close()` call from both `TestMain` functions; the `golang-migrate` stdlib adapter holds connections asynchronously and caused the test binary to hang until the `go test` timeout fired.
+- **Share message URL in test** — `TestRenderWaffleShareMessageAPI_Success` now uses `strings.Contains` instead of an exact URL match, so it passes regardless of `APP_HOST` configuration in CI.
+- **Nil pool panics in handler tests** — Added `skipWithoutDB(t)` guard to all handler tests that call DB-backed service functions, preventing panics when Postgres is unavailable.
+
+## [v0.1.23-beta.4] - 2026-06-20
+
+### Fixed
+- **Inactive payment methods on public pages** — `GetPaymentMethodsForWaffle` now
+  filters `WHERE pm.is_active = true`; deactivated payment methods no longer appear
+  on public waffle pages.
+- **CSRF header support** — `validateCSRF` now accepts the `X-CSRF-Token` request
+  header in addition to the form field, so JSON API endpoints (share message, share
+  templates) are properly CSRF-protected.
+- **Share message host fallback** — `APP_HOST` added to `docker-compose.prod.yml`;
+  persisted share message URLs now use the real deployment hostname instead of the
+  `waffle.social` fallback.
+- **Buyer history stale fields** — `GetBuyerWaffleHistory` no longer selects the
+  deprecated single-winner columns; `IsWinner` is derived from spot status only.
+  Removed `WinningSpotNumber`/`WinningInstagramHandle` from `BuyerWaffleHistory` model.
+
+### Changed
+- **Rate limiter refactor** — `rate_limit.go` replaces two duplicated `sync.Map` +
+  `init()` goroutine patterns with a shared `ipRateLimiter` struct. No behavior change.
+- **Buyer endpoint rate limiting** — All `/buyer/:handle` page and API routes now use
+  the `RateLimitBuyer` middleware (20-request burst / 2-second window) to prevent
+  handle enumeration.
+- **Share card cache dir** — `handlers.ShareCardCacheDir` removed; all code now reads
+  `services.ShareCardCacheDir` as the single source of truth.
+- **Font temp file cleanup** — Share card embedded fonts are now removed from the OS
+  temp directory on graceful shutdown via `services.CleanupShareCardFonts()`.
+
+### Security
+- **Production DB backups removed from git** — Two committed `.sql.gz` dump files
+  deleted from version history. `backups/` added to `.gitignore`.
+
+## [v0.1.23-beta.3] - 2026-06-14
+
+### Added
+- **Share Card Rate Limiting** — The `/waffle/:slug/card.png` endpoint is now rate-limited
+  to 10 requests per IP per minute with a separate limiter isolated from the claims
+  endpoint, preventing share card abuse without affecting spot claims.
+- **Test Isolation Fixes** — `TestDeleteMessageTemplate_RejectsLastTemplate` and
+  `TestShareTemplatesAPI_DeleteLastTemplate_Returns400` now properly clear FK
+  references and all template rows before testing, eliminating flakiness from
+  shared DB state. `createCompletedWaffleForBuyer` auto-seeds a default template
+  if none exists, preventing FK violations in buyer card tests.
+
+### Changed
+- **Admin Waffle Manage UI** — Added "Share to Instagram" section with template
+  selector, editable message preview, public claim URL with copy button, story/square
+  card format toggle, download card link, regenerate card button, copy message
+  button, and save message button.
+
+## [v0.1.23-beta.2] - 2026-06-12
+
+### Added
+- **Public `/api/version` endpoint** — Exposes the current application version for
+  remote version checks. GET `/api/version` returns `{"version":"v0.1.23-beta.2"}`.
+
+## [v0.1.23-beta.1] - 2026-06-12
+
+### Fixed
+- **Archive/Unarchive/Delete Form 404** — Rendered admin dashboard forms posting to
+  `/admin/waffles/{id}/{archive,unarchive,delete}` now route correctly. The handlers
+  existed but were not registered; they are now wired with admin/super_admin role
+  checks and CSRF validation.
+- **Gin Route Parameter Conflict** — Renamed existing `/admin/waffles/:slug*` route
+  parameters to `:id` so Gin no longer panics on startup from conflicting sibling
+  parameter names.
+
+### Added
+- **Archive Tests** — Route-level RBAC tests, service-level `ArchiveWaffle` tests,
+  and handler-level CSRF/redirect tests for archive, unarchive, and delete forms.
+
+## [v0.1.23-beta.0] - 2026-06-11
+
+### Added
+- **Shareable Buyer Cards** — New chromeless `/buyer/:handle/card` page optimized for
+  Instagram Story screenshots, with luck rating, trophy case, and OG meta tags.
+- **Buyer Card API** — New `GET /api/buyers/:handle/card` endpoint returning
+  `BuyerCardData` with computed luck rating and parsed trophy items.
+- **Luck Rating** — Statistical comparison of actual win rate vs expected win rate
+  (total wins / total completed waffles entered) as a percentage delta.
+- **Trophy Parsing** — Automated extraction of double-quoted item names from
+  completed waffle titles displayed in a trophy case grid.
+- **Buyer Card Tests** — Full Go test coverage for luck rating computation, trophy
+  parsing with edge cases, and `ComputeBuyerCardData` against real DB state.
+
+### Changed
+- **Buyer Stats Redesign** — Buyer stats page now uses a card-based layout with
+  big stat tiles, conditionally displayed luck rating (lucky/due badges), trophy
+  case section, and a prominent CTA linking to the shareable card page.
+- **Math Template Helpers** — Added `mulf` function to `renderer.go` for float
+  multiplication, fixing truncated template rendering when computing luck
+  rating percentages.
 
 ## [v0.1.22] - 2026-06-10
 
@@ -37,6 +194,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   detected app version instead of the branch name for clearer package metadata.
 - **Agent Guidance** — Expanded Scooby-Doo commit message guidance and added local
   Docker pre-flight testing reminders for future release bumps.
+
+## [v0.1.21] - 2026-06-10
+
+### Added
+- **Random Spot Selection** — Public waffle pages include a "Pick Random Spots" flow;
+  buyers enter a count and the app claims available spots automatically.
+- **Random Claim API** — `POST /api/claims/random` with rate limiting, handle
+  normalization, transactional row locking, and WebSocket broadcast.
+- **Partial Fulfillment** — Random claims claim as many spots as available when the
+  requested count exceeds remaining availability.
+- **Live Stats Updates** — Available/Pending/Paid counts and progress bar update in
+  real-time on all spot state changes.
 
 ## [v0.1.21-beta.0] - 2026-06-10
 
@@ -64,6 +233,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **No Hard Random Count Limit** — Removed the client-side maximum count so the
   server-side partial fulfillment behavior remains authoritative.
+
+## [v0.1.20] - 2026-06-04
+
+### Added
+- **Multiple Items and Winners** — Waffles now support `item_count` and parallel
+  winner arrays (`winning_spot_numbers`, `winning_instagram_handles`) so a single
+  drop can award multiple prizes.
 
 ## [v0.1.19] - 2026-06-04
 
@@ -295,7 +471,21 @@ But removing it keeps your compose file clean and avoids confusion.
 
 ---
 
+[v0.1.23-beta.10]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.10
+[v0.1.23-beta.9]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.9
+[v0.1.23-beta.8]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.8
+[v0.1.23-beta.7]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.7
+[v0.1.23-beta.6]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.6
+[v0.1.23-beta.5]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.5
+[v0.1.23-beta.4]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.4
+[v0.1.23-beta.3]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.3
+[v0.1.23-beta.2]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.2
+[v0.1.23-beta.1]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.1
+[v0.1.23-beta.0]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.23-beta.0
+[v0.1.22]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.22
+[v0.1.21]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.21
 [v0.1.21-beta.0]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.21-beta.0
+[v0.1.20]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.20
 [v0.1.19]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.19
 [v0.1.16]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.16
 [v0.1.15]: https://github.com/notfixingit3/waffle/releases/tag/v0.1.15

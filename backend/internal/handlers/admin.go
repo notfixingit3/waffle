@@ -110,7 +110,7 @@ func AdminDashboard(c *gin.Context) {
 }
 
 func ManageWafflePage(c *gin.Context) {
-	slug := c.Param("slug")
+	slug := c.Param("id")
 
 	waffle, err := services.GetWaffleBySlug(slug)
 	if err != nil {
@@ -152,7 +152,7 @@ func buildPaymentMethodOptions(allMethods []models.PaymentMethod, selectedIDs ma
 }
 
 func EditWafflePage(c *gin.Context) {
-	slug := c.Param("slug")
+	slug := c.Param("id")
 
 	waffle, err := services.GetWaffleBySlug(slug)
 	if err != nil {
@@ -190,7 +190,7 @@ func EditWafflePost(c *gin.Context) {
 		return
 	}
 
-	slug := c.Param("slug")
+	slug := c.Param("id")
 
 	waffle, err := services.GetWaffleBySlug(slug)
 	if err != nil {
@@ -393,7 +393,7 @@ func SetWinnerAPI(c *gin.Context) {
 	waffle, err := services.GetWaffleByID(id)
 	if err == nil {
 		ws.BroadcastWaffleCompleted(waffle.Slug, winningSpotNumbers)
-		
+
 		spotsStr := ""
 		for idx, num := range winningSpotNumbers {
 			if idx > 0 {
@@ -459,7 +459,7 @@ func ChangeWinnerAPI(c *gin.Context) {
 	waffle, err := services.GetWaffleByID(id)
 	if err == nil {
 		ws.BroadcastWinnerChanged(waffle.Slug, winningSpotNumbers)
-		
+
 		spotsStr := ""
 		for idx, num := range winningSpotNumbers {
 			if idx > 0 {
@@ -629,6 +629,10 @@ func renderNewWaffleForm(c *gin.Context, extra gin.H) {
 }
 
 func ArchiveWafflePost(c *gin.Context) {
+	if !validateCSRF(c) {
+		return
+	}
+
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.Redirect(http.StatusFound, "/admin/dashboard")
@@ -649,6 +653,10 @@ func ArchiveWafflePost(c *gin.Context) {
 }
 
 func UnarchiveWafflePost(c *gin.Context) {
+	if !validateCSRF(c) {
+		return
+	}
+
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.Redirect(http.StatusFound, "/admin/dashboard")
@@ -708,6 +716,10 @@ func VerifyPasswordConfirmation(c *gin.Context) error {
 }
 
 func DeleteWafflePost(c *gin.Context) {
+	if !validateCSRF(c) {
+		return
+	}
+
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.Redirect(http.StatusFound, "/admin/dashboard")
@@ -1048,9 +1060,9 @@ func CreatePaymentMethodPost(c *gin.Context) {
 
 	if len(errors) > 0 {
 		renderPaymentMethodsPageWithError(c, strings.Join(errors, "; "), gin.H{
-			"Type":         pmType,
-			"DisplayName":  displayName,
-			"HandleOrURL":  handleOrURL,
+			"Type":        pmType,
+			"DisplayName": displayName,
+			"HandleOrURL": handleOrURL,
 		})
 		return
 	}
@@ -1064,9 +1076,9 @@ func CreatePaymentMethodPost(c *gin.Context) {
 	pm, err := services.CreatePaymentMethod(req)
 	if err != nil {
 		renderPaymentMethodsPageWithError(c, "Failed to create payment method: "+err.Error(), gin.H{
-			"Type":         pmType,
-			"DisplayName":  displayName,
-			"HandleOrURL":  handleOrURL,
+			"Type":        pmType,
+			"DisplayName": displayName,
+			"HandleOrURL": handleOrURL,
 		})
 		return
 	}
@@ -1166,6 +1178,191 @@ func renderPaymentMethodsPageWithError(c *gin.Context, msg string, formData gin.
 		data[k] = v
 	}
 	renderers["payment_methods.html"].Render(c, "payment_methods.html", data)
+}
+
+// GetWaffleShareMessageAPI returns the current share message, all templates, and selected template ID.
+func GetWaffleShareMessageAPI(c *gin.Context) {
+	adminIDStr, exists := c.Get("admin_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "not authenticated"})
+		return
+	}
+	if _, err := uuid.Parse(adminIDStr.(string)); err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid admin"})
+		return
+	}
+
+	slug := c.Param("id")
+	waffle, err := services.GetWaffleBySlug(slug)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "waffle not found"})
+		return
+	}
+
+	templates, err := services.ListMessageTemplates()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":              waffle.ShareMessage,
+		"templates":            templates,
+		"selected_template_id": waffle.ShareTemplateID,
+		"waffle": gin.H{
+			"id":    waffle.ID,
+			"slug":  waffle.Slug,
+			"title": waffle.Title,
+		},
+	})
+}
+
+// UpdateWaffleShareMessageAPI updates the share template and/or custom message for a waffle.
+// Accepts JSON body {template_id, message}. If only template_id is provided, re-renders.
+func UpdateWaffleShareMessageAPI(c *gin.Context) {
+	adminIDStr, exists := c.Get("admin_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "not authenticated"})
+		return
+	}
+	if _, err := uuid.Parse(adminIDStr.(string)); err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid admin"})
+		return
+	}
+
+	slug := c.Param("id")
+	waffle, err := services.GetWaffleBySlug(slug)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "waffle not found"})
+		return
+	}
+
+	var req struct {
+		TemplateID *string `json:"template_id"`
+		Message    *string `json:"message"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		return
+	}
+
+	if req.TemplateID != nil {
+		tmplID, err := uuid.Parse(*req.TemplateID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid template_id"})
+			return
+		}
+		if err := services.SetWaffleShareTemplate(waffle.ID, tmplID); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
+
+	if req.Message != nil {
+		if req.TemplateID == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "template_id is required when updating message"})
+			return
+		}
+		if err := services.SetWaffleShareMessage(waffle.ID, *req.Message); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
+
+	// Reload waffle to get updated share_message
+	updated, err := services.GetWaffleByID(waffle.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to reload waffle"})
+		return
+	}
+
+	RecordAudit(c, "update_waffle_share_message", "waffle", waffle.ID.String(), "updated share message for '"+waffle.Title+"'")
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":              updated.ShareMessage,
+		"selected_template_id": updated.ShareTemplateID,
+	})
+}
+
+// RenderWaffleShareMessageAPI renders a share message preview without persisting.
+// Accepts JSON body {template_id}.
+func RenderWaffleShareMessageAPI(c *gin.Context) {
+	adminIDStr, exists := c.Get("admin_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "not authenticated"})
+		return
+	}
+	if _, err := uuid.Parse(adminIDStr.(string)); err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid admin"})
+		return
+	}
+
+	slug := c.Param("id")
+	waffle, err := services.GetWaffleBySlug(slug)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "waffle not found"})
+		return
+	}
+
+	var req struct {
+		TemplateID string `json:"template_id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		return
+	}
+
+	tmplID, err := uuid.Parse(req.TemplateID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid template_id"})
+		return
+	}
+
+	tmpl, err := services.GetMessageTemplateByID(tmplID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "template not found"})
+		return
+	}
+
+	stats, err := services.GetWaffleStats(waffle.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get stats"})
+		return
+	}
+
+	message := services.RenderShareMessage(tmpl.Body, waffle, stats, c.Request.Host)
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": message,
+	})
+}
+
+// RegenerateShareCardAPI invalidates the cached share card PNGs for a waffle.
+func RegenerateShareCardAPI(c *gin.Context) {
+	adminIDStr, exists := c.Get("admin_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "not authenticated"})
+		return
+	}
+	if _, err := uuid.Parse(adminIDStr.(string)); err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid admin"})
+		return
+	}
+
+	slug := c.Param("id")
+	if _, err := services.GetWaffleBySlug(slug); err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "waffle not found"})
+		return
+	}
+
+	if err := services.InvalidateShareCardCache(slug); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to invalidate share card cache"})
+		return
+	}
+
+	RecordAudit(c, "regenerate_share_card", "waffle", slug, "regenerated share card cache for '"+slug+"'")
+
+	c.JSON(http.StatusOK, gin.H{"message": "share card cache regenerated"})
 }
 
 func ResetAdminPasswordAPI(c *gin.Context) {

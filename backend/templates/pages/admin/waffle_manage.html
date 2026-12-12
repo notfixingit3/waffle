@@ -273,6 +273,72 @@
     <p id="winner-error" class="hidden text-error text-sm mt-2"></p>
     <p id="winner-success" class="hidden text-success text-sm mt-2"></p>
   </div>
+
+  {{/* Share to Instagram */}}
+  <div id="share-section" class="card bg-base-100 shadow-sm border border-base-200 p-4 mb-4">
+    <h2 class="text-lg font-semibold text-base-content mb-2">Share to Instagram</h2>
+    <p class="text-sm opacity-60 mb-4">Pick a template, tweak the message, then copy or download the share card.</p>
+
+    <div class="space-y-4">
+      {{ if not .waffle.ShareTemplateID }}
+      <div class="alert alert-warning text-sm">
+        <span>No share template is assigned to this waffle. Create a default template in Settings → Share Templates or select one above.</span>
+      </div>
+      {{ end }}
+      <div id="share-no-templates-warning" class="alert alert-warning text-sm hidden">
+        <span>No share templates exist. Create a default template in Settings → Share Templates.</span>
+      </div>
+      <div>
+        <label for="share-template-select" class="label pt-0 pb-1">
+          <span class="label-text font-medium text-xs">Template</span>
+        </label>
+        <select id="share-template-select" class="select select-bordered w-full select-sm">
+          <option value="">— Select a template —</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="share-message" class="label pt-0 pb-1">
+          <span class="label-text font-medium text-xs">Message / Preview</span>
+        </label>
+        <textarea id="share-message" class="textarea textarea-bordered w-full" rows="5" placeholder="Rendered share message will appear here..."></textarea>
+        <label class="label">
+          <span class="label-text-alt text-xs opacity-60">Preview updates when you change templates. Edit directly to override.</span>
+        </label>
+      </div>
+
+      <div>
+        <label for="share-public-url" class="label pt-0 pb-1">
+          <span class="label-text font-medium text-xs">Public Claim URL</span>
+        </label>
+        <div class="join w-full">
+          <input type="text" id="share-public-url" class="input input-bordered join-item w-full input-sm" value="/waffle/{{ .waffle.Slug }}" readonly>
+          <button type="button" id="share-copy-url-btn" class="btn btn-outline btn-sm join-item">Copy URL</button>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-end">
+        <div class="flex-1 w-full">
+          <label class="label pt-0 pb-1">
+            <span class="label-text font-medium text-xs">Card Format</span>
+          </label>
+          <div class="join">
+            <button type="button" id="share-format-story" class="btn btn-sm join-item btn-active" data-format="story">Story</button>
+            <button type="button" id="share-format-square" class="btn btn-sm join-item" data-format="square">Square</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+          <button type="button" id="share-copy-btn" class="btn btn-primary btn-sm">Copy Message</button>
+          <a id="share-download-link" href="/waffle/{{ .waffle.Slug }}/card.png?format=story" target="_blank" class="btn btn-secondary btn-sm">Download Card</a>
+          <button type="button" id="share-regenerate-btn" class="btn btn-outline btn-sm">Regenerate Card</button>
+          <button type="button" id="share-save-btn" class="btn btn-success btn-sm">Save Message</button>
+        </div>
+      </div>
+
+      <div id="share-status" class="alert alert-success text-sm py-2 hidden"></div>
+      <div id="share-error" class="alert alert-error text-sm py-2 hidden"></div>
+    </div>
+  </div>
 </div>
 {{ end }}
 
@@ -321,19 +387,7 @@ document.addEventListener('DOMContentLoaded', function() {
         spotEl.dataset.spotHandle = data.claimed_by_handle;
       }
 
-      var baseClasses = 'admin-spot-item relative rounded-lg border-2 text-center p-2 min-h-[44px] flex flex-col items-center justify-center transition-all duration-200 touch-manipulation select-none ';
-      if (data.status === 'available') {
-        baseClasses += 'bg-success/10 border-success text-success-content cursor-default';
-      } else if (data.status === 'pending') {
-        baseClasses += 'bg-warning/10 border-warning hover:bg-warning/20 active:bg-warning/30 cursor-pointer text-warning-content';
-      } else if (data.status === 'paid') {
-        baseClasses += 'bg-error/10 border-error text-error-content cursor-default';
-      } else if (data.status === 'winner') {
-        baseClasses += 'bg-secondary/10 border-secondary ring-2 ring-secondary text-secondary-content cursor-default';
-      } else if (data.status === 'loser') {
-        baseClasses += 'bg-base-300 border-base-content/20 text-base-content/50 opacity-60 cursor-default';
-      }
-      spotEl.className = baseClasses;
+      spotEl.className = SPOT_BASE_CLASSES + ' ' + (SPOT_GRID_CLASSES[data.status] || '');
 
       var handleSpan = spotEl.querySelector('.truncate');
       if (data.claimed_by_handle) {
@@ -361,7 +415,9 @@ document.addEventListener('DOMContentLoaded', function() {
     AdminSpotActions.init({
       waffleId: waffleId,
       waffleSlug: slug,
-      spotPrice: spotPrice
+      spotPrice: spotPrice,
+      spotBaseClasses: SPOT_BASE_CLASSES,
+      spotPaidClasses: SPOT_GRID_CLASSES.paid
     });
   }
 
@@ -415,4 +471,6 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 });
 </script>
+
+<script src="/static/js/share-message.js"></script>
 {{ end }}

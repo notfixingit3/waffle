@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"fmt"
+	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -95,11 +98,11 @@ func WaffleListPage(c *gin.Context) {
 		return
 	}
 
-	waffleStats := make(map[string]map[string]interface{})
+	waffleStats := make(map[string]map[string]any)
 	for _, w := range waffles {
 		stats, err := services.GetWaffleStats(w.ID)
 		if err != nil {
-			stats = map[string]interface{}{}
+			stats = map[string]any{}
 		}
 		waffleStats[w.ID.String()] = stats
 	}
@@ -116,7 +119,7 @@ func WaffleDetailPage(c *gin.Context) {
 	slug := c.Param("slug")
 
 	waffle, err := services.GetWaffleBySlug(slug)
-	if err != nil {
+	if err != nil || waffle.Archived {
 		c.String(http.StatusNotFound, "Waffle not found")
 		return
 	}
@@ -129,7 +132,7 @@ func WaffleDetailPage(c *gin.Context) {
 
 	stats, err := services.GetWaffleStats(waffle.ID)
 	if err != nil {
-		stats = map[string]interface{}{}
+		stats = map[string]any{}
 	}
 
 	rawMethods, _ := services.GetPaymentMethodsForWaffle(waffle.ID)
@@ -191,22 +194,32 @@ func BuyerStatsPage(c *gin.Context) {
 		return
 	}
 
-	history, err := services.GetBuyerWaffleHistory(handle)
-	if err != nil {
-		history = []models.BuyerWaffleHistory{}
+	card, cardErr := services.ComputeBuyerCardData(handle)
+	if cardErr != nil {
+		slog.Error("failed to compute buyer card data", "handle", handle, "error", cardErr)
+		card = nil
 	}
 
+	history := []models.BuyerWaffleHistory{}
 	winRate := 0
-	if stats.TotalWins+stats.TotalLosses > 0 {
-		winRate = (stats.TotalWins * 100) / (stats.TotalWins + stats.TotalLosses)
+	if card != nil {
+		history = card.WaffleHistory
+		if card.Stats.TotalWins+card.Stats.TotalLosses > 0 {
+			winRate = (card.Stats.TotalWins * 100) / (card.Stats.TotalWins + card.Stats.TotalLosses)
+		}
+	} else {
+		if stats.TotalWins+stats.TotalLosses > 0 {
+			winRate = (stats.TotalWins * 100) / (stats.TotalWins + stats.TotalLosses)
+		}
 	}
 
 	renderers["buyer_stats.html"].Render(c, "buyer_stats.html", mergeMaps(pageData(), gin.H{
-		"title":       "@" + handle + " - Project Syrup",
-		"handle":      handle,
-		"stats":       stats,
-		"history":     history,
-		"winRate":     winRate,
+		"title":   "@" + handle + " - Project Syrup",
+		"handle":  handle,
+		"stats":   stats,
+		"history": history,
+		"winRate": winRate,
+		"card":    card,
 	}))
 }
 
@@ -234,4 +247,192 @@ func GetBuyerHistory(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"history": history})
+}
+
+// BuyerCardPage renders the buyer card / shareable stats page.
+func BuyerCardPage(c *gin.Context) {
+	handle := services.NormalizeInstagramHandle(c.Param("handle"))
+
+	card, err := services.ComputeBuyerCardData(handle)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "Failed to compute buyer card")
+		return
+	}
+
+	winRate := 0
+	if card.Stats != nil && card.Stats.TotalSpotsClaimed > 0 {
+		winRate = int(card.WinRate * 100)
+	}
+
+	luckRatingDisplay := "Even"
+	if card.LuckRating > 0 {
+		luckRatingDisplay = fmt.Sprintf("+%.1f%%", card.LuckRating*100)
+	} else if card.LuckRating < 0 {
+		luckRatingDisplay = fmt.Sprintf("%.1f%%", card.LuckRating*100)
+	}
+
+	scheme := "https"
+	if proto := c.GetHeader("X-Forwarded-Proto"); proto != "" {
+		scheme = proto
+	}
+	host := c.Request.Host
+
+	description := fmt.Sprintf("@%s's Waffle Stats — ", handle)
+	if card.Stats != nil {
+		description += fmt.Sprintf("%d wins, %d spots", card.Stats.TotalWins, card.Stats.TotalSpotsClaimed)
+	} else {
+		description += "no activity yet"
+	}
+
+	renderers["buyer_card.html"].Render(c, "buyer_card.html", mergeMaps(pageData(), gin.H{
+		"title":             "@" + handle + "'s Waffle Card - Project Syrup",
+		"handle":            handle,
+		"card":              card,
+		"winRate":           winRate,
+		"luckRatingDisplay": luckRatingDisplay,
+		"Description":       description,
+		"Host":              host,
+		"Scheme":            scheme,
+	}))
+}
+
+// GetBuyerCard returns buyer card data as JSON. Returns data even for unknown buyers.
+func GetBuyerCard(c *gin.Context) {
+	handle := services.NormalizeInstagramHandle(c.Param("handle"))
+
+	card, err := services.ComputeBuyerCardData(handle)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, card)
+}
+
+// WaffleShareCardPNG serves a downloadable PNG share card for a waffle.
+// The card is generated on first request and cached to disk; subsequent
+// requests serve the cached file. The format query parameter accepts
+// "story" (default, 1080x1920) or "square" (1080x1080).
+func WaffleShareCardPNG(c *gin.Context) {
+	slug := c.Param("slug")
+	format := strings.ToLower(strings.TrimSpace(c.DefaultQuery("format", services.ShareCardFormatStory)))
+	if format != services.ShareCardFormatSquare {
+		format = services.ShareCardFormatStory
+	}
+
+	waffle, err := services.GetWaffleBySlug(slug)
+	if err != nil || waffle.Archived {
+		c.String(http.StatusNotFound, "Waffle not found")
+		return
+	}
+
+	cacheFileName := fmt.Sprintf("%s-%s.png", waffle.Slug, format)
+	cacheRoot, err := openShareCardCacheRoot()
+	if err != nil {
+		slog.Error("failed to open share card cache directory", "path", services.ShareCardCacheDir, "error", err)
+	} else {
+		defer func() {
+			if err := cacheRoot.Close(); err != nil {
+				slog.Warn("failed to close share card cache directory", "path", services.ShareCardCacheDir, "error", err)
+			}
+		}()
+	}
+
+	if cacheRoot != nil {
+		if cached, err := cacheRoot.ReadFile(cacheFileName); err == nil {
+			c.Header("Content-Type", "image/png")
+			c.Header("Cache-Control", "public, max-age=3600")
+			c.Data(http.StatusOK, "image/png", cached)
+			return
+		}
+	}
+
+	pngBytes, err := services.GenerateShareCard(waffle, format)
+	if err != nil {
+		slog.Error("failed to generate share card", "slug", slug, "format", format, "error", err)
+		c.String(http.StatusInternalServerError, "Failed to generate share card")
+		return
+	}
+
+	if cacheRoot != nil {
+		if err := cacheRoot.WriteFile(cacheFileName, pngBytes, 0o600); err != nil {
+			slog.Error("failed to write share card cache", "file", cacheFileName, "error", err)
+		}
+	}
+
+	c.Header("Content-Type", "image/png")
+	c.Header("Cache-Control", "public, max-age=3600")
+	c.Data(http.StatusOK, "image/png", pngBytes)
+}
+
+// BuyerCardPNG serves a downloadable PNG buyer card for an Instagram handle.
+// The card is generated on first request and cached to disk; subsequent
+// requests serve the cached file. Unknown buyers (no stats) get a zero-state
+// card that is served but never cached, so arbitrary handles cannot grow the
+// disk cache. The format query parameter accepts "story" (default, 1080x1920)
+// or "square" (1080x1080). Handles that cannot form a safe cache file name
+// are rejected with 404.
+func BuyerCardPNG(c *gin.Context) {
+	handle := services.NormalizeInstagramHandle(c.Param("handle"))
+	format := strings.ToLower(strings.TrimSpace(c.DefaultQuery("format", services.ShareCardFormatStory)))
+	if format != services.ShareCardFormatSquare {
+		format = services.ShareCardFormatStory
+	}
+
+	cacheFileName, ok := services.BuyerCardCacheFileName(handle, format)
+	if !ok {
+		c.String(http.StatusNotFound, "Buyer not found")
+		return
+	}
+
+	cacheRoot, err := openShareCardCacheRoot()
+	if err != nil {
+		slog.Error("failed to open share card cache directory", "path", services.ShareCardCacheDir, "error", err)
+	} else {
+		defer func() {
+			if err := cacheRoot.Close(); err != nil {
+				slog.Warn("failed to close share card cache directory", "path", services.ShareCardCacheDir, "error", err)
+			}
+		}()
+	}
+
+	if cacheRoot != nil {
+		if cached, err := cacheRoot.ReadFile(cacheFileName); err == nil {
+			c.Header("Content-Type", "image/png")
+			c.Header("Cache-Control", "public, max-age=3600")
+			c.Data(http.StatusOK, "image/png", cached)
+			return
+		}
+	}
+
+	card, err := services.ComputeBuyerCardData(handle)
+	if err != nil {
+		slog.Error("failed to compute buyer card data", "handle", handle, "error", err)
+		c.String(http.StatusInternalServerError, "Failed to generate buyer card")
+		return
+	}
+
+	pngBytes, err := services.GenerateBuyerCardPNG(card, format)
+	if err != nil {
+		slog.Error("failed to generate buyer card", "handle", handle, "format", format, "error", err)
+		c.String(http.StatusInternalServerError, "Failed to generate buyer card")
+		return
+	}
+
+	if cacheRoot != nil && card.Stats != nil {
+		if err := cacheRoot.WriteFile(cacheFileName, pngBytes, 0o600); err != nil {
+			slog.Error("failed to write buyer card cache", "file", cacheFileName, "error", err)
+		}
+	}
+
+	c.Header("Content-Type", "image/png")
+	c.Header("Cache-Control", "public, max-age=3600")
+	c.Data(http.StatusOK, "image/png", pngBytes)
+}
+
+func openShareCardCacheRoot() (*os.Root, error) {
+	if err := os.MkdirAll(services.ShareCardCacheDir, 0o750); err != nil {
+		return nil, err
+	}
+	return os.OpenRoot(services.ShareCardCacheDir)
 }

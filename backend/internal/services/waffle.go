@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -21,20 +22,31 @@ func CreateWaffle(req models.CreateWaffleRequest) (*models.Waffle, error) {
 	if itemCount > 10 {
 		itemCount = 10
 	}
-	
+
+	var shareTemplateID *uuid.UUID
+	if req.ShareTemplateID != nil {
+		shareTemplateID = req.ShareTemplateID
+	} else {
+		defaultTmpl, err := GetDefaultMessageTemplate()
+		if err == nil && defaultTmpl != nil {
+			shareTemplateID = &defaultTmpl.ID
+		}
+	}
+
 	waffle := &models.Waffle{
-		ID:                    uuid.New(),
-		Slug:                  slug,
-		Title:                 req.Title,
-		Description:           req.Description,
-		ImageURL:              req.ImageURL,
-		TotalSpots:            req.TotalSpots,
-		SpotPrice:             req.SpotPrice,
-		PaymentInfo:           req.PaymentInfo,
-		InstagramMediaLinks:   req.InstagramMediaLinks,
-		Status:                models.WaffleStatusActive,
-		ItemCount:             itemCount,
-		CreatedAt:             time.Now(),
+		ID:                  uuid.New(),
+		Slug:                slug,
+		Title:               req.Title,
+		Description:         req.Description,
+		ImageURL:            req.ImageURL,
+		TotalSpots:          req.TotalSpots,
+		SpotPrice:           req.SpotPrice,
+		PaymentInfo:         req.PaymentInfo,
+		InstagramMediaLinks: req.InstagramMediaLinks,
+		Status:              models.WaffleStatusActive,
+		ItemCount:           itemCount,
+		ShareTemplateID:     shareTemplateID,
+		CreatedAt:           time.Now(),
 	}
 
 	tx, err := db.Pool.Begin(context.Background())
@@ -44,10 +56,10 @@ func CreateWaffle(req models.CreateWaffleRequest) (*models.Waffle, error) {
 	defer tx.Rollback(context.Background())
 
 	_, err = tx.Exec(context.Background(), `
-		INSERT INTO waffles (id, slug, title, description, image_url, total_spots, spot_price, payment_info, status, instagram_media_links, created_at, item_count)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		INSERT INTO waffles (id, slug, title, description, image_url, total_spots, spot_price, payment_info, status, instagram_media_links, created_at, item_count, share_template_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 	`, waffle.ID, waffle.Slug, waffle.Title, waffle.Description, waffle.ImageURL,
-		waffle.TotalSpots, waffle.SpotPrice, waffle.PaymentInfo, waffle.Status, waffle.InstagramMediaLinks, waffle.CreatedAt, waffle.ItemCount)
+		waffle.TotalSpots, waffle.SpotPrice, waffle.PaymentInfo, waffle.Status, waffle.InstagramMediaLinks, waffle.CreatedAt, waffle.ItemCount, waffle.ShareTemplateID)
 	if err != nil {
 		return nil, fmt.Errorf("insert waffle: %w", err)
 	}
@@ -81,18 +93,31 @@ func CreateWaffle(req models.CreateWaffleRequest) (*models.Waffle, error) {
 		return nil, fmt.Errorf("commit transaction: %w", err)
 	}
 
+	// Render initial share message if a template is assigned.
+	if waffle.ShareTemplateID != nil {
+		if err := RenderWaffleShareMessage(waffle.ID); err != nil {
+			slog.Error("Failed to render initial share message", "waffle_id", waffle.ID, "error", err)
+		}
+		// Reload to pick up the rendered share_message.
+		updated, err := GetWaffleByID(waffle.ID)
+		if err == nil {
+			waffle = updated
+		}
+	}
+
 	return waffle, nil
 }
 
 func GetWaffleBySlug(slug string) (*models.Waffle, error) {
 	waffle := &models.Waffle{}
 	err := db.Pool.QueryRow(context.Background(), `
-		SELECT id, slug, title, description, image_url, total_spots, spot_price, payment_info, status, winning_spot_number, winning_instagram_handle, instagram_media_links, archived, created_at, completed_at, item_count, winning_spot_numbers, winning_instagram_handles
+		SELECT id, slug, title, description, image_url, total_spots, spot_price, payment_info, status, winning_spot_number, winning_instagram_handle, instagram_media_links, archived, share_template_id, share_message, created_at, completed_at, item_count, winning_spot_numbers, winning_instagram_handles
 		FROM waffles WHERE slug = $1
 	`, slug).Scan(
 		&waffle.ID, &waffle.Slug, &waffle.Title, &waffle.Description, &waffle.ImageURL,
 		&waffle.TotalSpots, &waffle.SpotPrice, &waffle.PaymentInfo, &waffle.Status,
 		&waffle.WinningSpotNumber, &waffle.WinningInstagramHandle, &waffle.InstagramMediaLinks, &waffle.Archived,
+		&waffle.ShareTemplateID, &waffle.ShareMessage,
 		&waffle.CreatedAt, &waffle.CompletedAt, &waffle.ItemCount, &waffle.WinningSpotNumbers, &waffle.WinningInstagramHandles,
 	)
 	if err != nil {
@@ -104,12 +129,13 @@ func GetWaffleBySlug(slug string) (*models.Waffle, error) {
 func GetWaffleByID(id uuid.UUID) (*models.Waffle, error) {
 	waffle := &models.Waffle{}
 	err := db.Pool.QueryRow(context.Background(), `
-		SELECT id, slug, title, description, image_url, total_spots, spot_price, payment_info, status, winning_spot_number, winning_instagram_handle, instagram_media_links, archived, created_at, completed_at, item_count, winning_spot_numbers, winning_instagram_handles
+		SELECT id, slug, title, description, image_url, total_spots, spot_price, payment_info, status, winning_spot_number, winning_instagram_handle, instagram_media_links, archived, share_template_id, share_message, created_at, completed_at, item_count, winning_spot_numbers, winning_instagram_handles
 		FROM waffles WHERE id = $1
 	`, id).Scan(
 		&waffle.ID, &waffle.Slug, &waffle.Title, &waffle.Description, &waffle.ImageURL,
 		&waffle.TotalSpots, &waffle.SpotPrice, &waffle.PaymentInfo, &waffle.Status,
 		&waffle.WinningSpotNumber, &waffle.WinningInstagramHandle, &waffle.InstagramMediaLinks, &waffle.Archived,
+		&waffle.ShareTemplateID, &waffle.ShareMessage,
 		&waffle.CreatedAt, &waffle.CompletedAt, &waffle.ItemCount, &waffle.WinningSpotNumbers, &waffle.WinningInstagramHandles,
 	)
 	if err != nil {
@@ -397,12 +423,19 @@ func SetWinner(waffleID uuid.UUID, winningSpotNumbers []int) error {
 	if err != nil {
 		slog.Error("Failed to get spots for buyer stats update", "error", err)
 	} else {
+		handles := make(map[string]struct{})
 		for _, spot := range spots {
 			if spot.ClaimedByHandle != nil {
 				isWin := spot.Status == models.SpotStatusWinner
 				if err := UpdateBuyerStats(*spot.ClaimedByHandle, isWin); err != nil {
 					slog.Error("Failed to update buyer stats", "handle", *spot.ClaimedByHandle, "error", err)
 				}
+				handles[*spot.ClaimedByHandle] = struct{}{}
+			}
+		}
+		for handle := range handles {
+			if err := InvalidateBuyerCardCache(handle); err != nil {
+				slog.Error("Failed to invalidate buyer card cache", "handle", handle, "error", err)
 			}
 		}
 	}
@@ -498,6 +531,29 @@ func DeleteWaffle(id uuid.UUID) error {
 	}
 	defer tx.Rollback(context.Background())
 
+	// Collect participant handles before the spots go away so their cached
+	// buyer cards can be invalidated after commit — deleting a waffle changes
+	// their stats, trophies, and expected win rate.
+	rows, err := tx.Query(context.Background(), `
+		SELECT DISTINCT claimed_by_handle FROM spots WHERE waffle_id = $1 AND claimed_by_handle IS NOT NULL
+	`, id)
+	if err != nil {
+		return fmt.Errorf("get participant handles: %w", err)
+	}
+	var handles []string
+	for rows.Next() {
+		var handle string
+		if err := rows.Scan(&handle); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan participant handle: %w", err)
+		}
+		handles = append(handles, handle)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate participant handles: %w", err)
+	}
+
 	_, err = tx.Exec(context.Background(), `DELETE FROM spots WHERE waffle_id = $1`, id)
 	if err != nil {
 		return fmt.Errorf("delete spots: %w", err)
@@ -515,6 +571,12 @@ func DeleteWaffle(id uuid.UUID) error {
 
 	if err := tx.Commit(context.Background()); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
+	}
+
+	for _, handle := range handles {
+		if err := InvalidateBuyerCardCache(handle); err != nil {
+			slog.Error("Failed to invalidate buyer card cache", "handle", handle, "error", err)
+		}
 	}
 
 	return nil
@@ -561,12 +623,12 @@ func ListWaffles(includeArchived bool) ([]models.Waffle, error) {
 	var query string
 	if includeArchived {
 		query = `
-			SELECT id, slug, title, description, image_url, total_spots, spot_price, payment_info, status, winning_spot_number, winning_instagram_handle, instagram_media_links, archived, created_at, completed_at, item_count, winning_spot_numbers, winning_instagram_handles
+			SELECT id, slug, title, description, image_url, total_spots, spot_price, payment_info, status, winning_spot_number, winning_instagram_handle, instagram_media_links, archived, share_template_id, share_message, created_at, completed_at, item_count, winning_spot_numbers, winning_instagram_handles
 			FROM waffles WHERE archived = true ORDER BY created_at DESC
 		`
 	} else {
 		query = `
-			SELECT id, slug, title, description, image_url, total_spots, spot_price, payment_info, status, winning_spot_number, winning_instagram_handle, instagram_media_links, archived, created_at, completed_at, item_count, winning_spot_numbers, winning_instagram_handles
+			SELECT id, slug, title, description, image_url, total_spots, spot_price, payment_info, status, winning_spot_number, winning_instagram_handle, instagram_media_links, archived, share_template_id, share_message, created_at, completed_at, item_count, winning_spot_numbers, winning_instagram_handles
 			FROM waffles WHERE archived = false ORDER BY created_at DESC
 		`
 	}
@@ -584,6 +646,7 @@ func ListWaffles(includeArchived bool) ([]models.Waffle, error) {
 			&waffle.ID, &waffle.Slug, &waffle.Title, &waffle.Description, &waffle.ImageURL,
 			&waffle.TotalSpots, &waffle.SpotPrice, &waffle.PaymentInfo, &waffle.Status,
 			&waffle.WinningSpotNumber, &waffle.WinningInstagramHandle, &waffle.InstagramMediaLinks, &waffle.Archived,
+			&waffle.ShareTemplateID, &waffle.ShareMessage,
 			&waffle.CreatedAt, &waffle.CompletedAt, &waffle.ItemCount, &waffle.WinningSpotNumbers, &waffle.WinningInstagramHandles,
 		)
 		if err != nil {
@@ -675,12 +738,19 @@ func ClearWinner(waffleID uuid.UUID) error {
 	if err != nil {
 		slog.Error("Failed to get spots for buyer stats update", "error", err)
 	} else {
+		handles := make(map[string]struct{})
 		for _, spot := range spots {
 			if spot.ClaimedByHandle != nil {
 				isWin := spot.Status == models.SpotStatusWinner
 				if err := UpdateBuyerStats(*spot.ClaimedByHandle, isWin); err != nil {
 					slog.Error("Failed to update buyer stats", "handle", *spot.ClaimedByHandle, "error", err)
 				}
+				handles[*spot.ClaimedByHandle] = struct{}{}
+			}
+		}
+		for handle := range handles {
+			if err := InvalidateBuyerCardCache(handle); err != nil {
+				slog.Error("Failed to invalidate buyer card cache", "handle", handle, "error", err)
 			}
 		}
 	}
@@ -777,15 +847,93 @@ func ChangeWinner(waffleID uuid.UUID, newWinningSpotNumbers []int) error {
 	if err != nil {
 		slog.Error("Failed to get spots for buyer stats update", "error", err)
 	} else {
+		handles := make(map[string]struct{})
 		for _, spot := range spots {
 			if spot.ClaimedByHandle != nil {
 				isWin := spot.Status == models.SpotStatusWinner
 				if err := UpdateBuyerStats(*spot.ClaimedByHandle, isWin); err != nil {
 					slog.Error("Failed to update buyer stats", "handle", *spot.ClaimedByHandle, "error", err)
 				}
+				handles[*spot.ClaimedByHandle] = struct{}{}
+			}
+		}
+		for handle := range handles {
+			if err := InvalidateBuyerCardCache(handle); err != nil {
+				slog.Error("Failed to invalidate buyer card cache", "handle", handle, "error", err)
 			}
 		}
 	}
 
 	return nil
+}
+
+func SetWaffleShareTemplate(waffleID, templateID uuid.UUID) error {
+	_, err := db.Pool.Exec(context.Background(), `
+		UPDATE waffles SET share_template_id = $1 WHERE id = $2
+	`, templateID, waffleID)
+	if err != nil {
+		return fmt.Errorf("set waffle share template: %w", err)
+	}
+	if err := RenderWaffleShareMessage(waffleID); err != nil {
+		return err
+	}
+	// Invalidate cached share card PNGs so the next request regenerates with
+	// the updated message.
+	waffle, err := GetWaffleByID(waffleID)
+	if err == nil {
+		if invErr := InvalidateShareCardCache(waffle.Slug); invErr != nil {
+			slog.Error("Failed to invalidate share card cache after template update", "waffle_id", waffleID, "error", invErr)
+		}
+	}
+	return nil
+}
+
+func SetWaffleShareMessage(waffleID uuid.UUID, message string) error {
+	_, err := db.Pool.Exec(context.Background(), `
+		UPDATE waffles SET share_message = $1 WHERE id = $2
+	`, message, waffleID)
+	if err != nil {
+		return fmt.Errorf("set waffle share message: %w", err)
+	}
+	// Invalidate cached share card PNGs so the next request regenerates with
+	// the updated message.
+	waffle, err := GetWaffleByID(waffleID)
+	if err == nil {
+		if invErr := InvalidateShareCardCache(waffle.Slug); invErr != nil {
+			slog.Error("Failed to invalidate share card cache after message update", "waffle_id", waffleID, "error", invErr)
+		}
+	}
+	return nil
+}
+
+func RenderWaffleShareMessage(waffleID uuid.UUID) error {
+	waffle, err := GetWaffleByID(waffleID)
+	if err != nil {
+		return fmt.Errorf("get waffle for render: %w", err)
+	}
+	if waffle.ShareTemplateID == nil {
+		return nil
+	}
+
+	tmpl, err := GetMessageTemplateByID(*waffle.ShareTemplateID)
+	if err != nil {
+		return fmt.Errorf("get template for render: %w", err)
+	}
+
+	stats, err := GetWaffleStats(waffleID)
+	if err != nil {
+		return fmt.Errorf("get stats for render: %w", err)
+	}
+
+	message := RenderShareMessage(tmpl.Body, waffle, stats, getShareHost())
+	return SetWaffleShareMessage(waffleID, message)
+}
+
+// getShareHost returns the host to use in share message URLs. It reads the
+// APP_HOST environment variable and falls back to "waffle.social".
+func getShareHost() string {
+	if host := os.Getenv("APP_HOST"); host != "" {
+		return host
+	}
+	return "waffle.social"
 }

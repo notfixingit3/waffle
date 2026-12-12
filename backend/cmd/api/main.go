@@ -29,7 +29,7 @@ import (
 	"github.com/syrup/backend/migrations"
 )
 
-var Version = "v0.1.22"
+var Version = "v0.1.23-beta.10"
 
 var roleHierarchy = map[string]int{
 	"super_admin":    3,
@@ -126,6 +126,7 @@ func main() {
 		"templates/pages/admin/audit_log.html",
 		"templates/pages/admin/users.html",
 		"templates/pages/admin/payment_methods.html",
+		"templates/pages/public/buyer_card.html",
 	}
 	for _, page := range pageTemplates {
 		clone, err := baseTmpl.Clone()
@@ -150,6 +151,18 @@ func main() {
 	handlers.InitRenderers(pageRenderers)
 	handlers.AppVersion = Version
 
+	// Share card cache lives on disk alongside the embedded static directory.
+	// Adjust the path based on the current working directory so it works for
+	// local dev (backend/), repo-root runs, and the Docker image (/app).
+	switch {
+	case dirExists("cmd/api/static"):
+		services.ShareCardCacheDir = "cmd/api/static/cache/share-cards"
+	case dirExists("backend/cmd/api/static"):
+		services.ShareCardCacheDir = "backend/cmd/api/static/cache/share-cards"
+	case dirExists("static"):
+		services.ShareCardCacheDir = "static/cache/share-cards"
+	}
+
 	// Serve embedded static files (CSS, JS, images, manifest)
 	staticSub, err := fs.Sub(staticFS, "static")
 	if err != nil {
@@ -163,7 +176,10 @@ func main() {
 	r.GET("/", handlers.HomePage)
 	r.GET("/waffles", handlers.WaffleListPage)
 	r.GET("/waffle/:slug", handlers.WaffleDetailPage)
-	r.GET("/buyer/:handle", handlers.BuyerStatsPage)
+	r.GET("/waffle/:slug/card.png", middleware.RateLimitShareCard, handlers.WaffleShareCardPNG)
+	r.GET("/buyer/:handle/card.png", middleware.RateLimitShareCard, handlers.BuyerCardPNG)
+	r.GET("/buyer/:handle/card", middleware.RateLimitBuyer, handlers.BuyerCardPage)
+	r.GET("/buyer/:handle", middleware.RateLimitBuyer, handlers.BuyerStatsPage)
 	r.GET("/about", handlers.AboutPage)
 
 	r.GET("/health", middleware.RequestID(), func(c *gin.Context) {
@@ -200,9 +216,9 @@ func main() {
 
 	adminPages := r.Group("/admin", middleware.RequireAuth)
 	adminPages.GET("/dashboard", handlers.AdminDashboard)
-	adminPages.GET("/waffles/:slug", handlers.ManageWafflePage)
-	adminPages.GET("/waffles/:slug/edit", handlers.EditWafflePage)
-	adminPages.POST("/waffles/:slug/edit", handlers.EditWafflePost)
+	adminPages.GET("/waffles/:id", handlers.ManageWafflePage)
+	adminPages.GET("/waffles/:id/edit", handlers.EditWafflePage)
+	adminPages.POST("/waffles/:id/edit", handlers.EditWafflePost)
 	adminPages.GET("/waffles/new", handlers.NewWafflePage)
 	adminPages.POST("/waffles/new", handlers.CreateWafflePost)
 	adminPages.GET("/reports", handlers.ReportsPage)
@@ -219,7 +235,15 @@ func main() {
 	adminSuperPages.GET("/admins", handlers.AdminManagementPage)
 	adminSuperPages.POST("/admins", handlers.CreateAdminPost)
 
+	adminPages.POST("/waffles/:id/archive", middleware.RequireRole(models.RoleAdmin, models.RoleSuperAdmin), handlers.ArchiveWafflePost)
+	adminPages.POST("/waffles/:id/unarchive", middleware.RequireRole(models.RoleAdmin, models.RoleSuperAdmin), handlers.UnarchiveWafflePost)
+	adminPages.POST("/waffles/:id/delete", middleware.RequireRole(models.RoleAdmin, models.RoleSuperAdmin), handlers.DeleteWafflePost)
+
 	api := r.Group("/api")
+
+	api.GET("/version", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"version": Version})
+	})
 
 	waffles := api.Group("/waffles")
 	waffles.GET("/", listPublicWaffles)
@@ -231,9 +255,10 @@ func main() {
 	claims.POST("/", middleware.RateLimitClaims, createClaim)
 	claims.POST("/random", middleware.RateLimitClaims, createRandomClaim)
 
-	buyers := api.Group("/buyers")
+	buyers := api.Group("/buyers", middleware.RateLimitBuyer)
 	buyers.GET("/:handle/stats", handlers.GetBuyerStats)
 	buyers.GET("/:handle/history", handlers.GetBuyerHistory)
+	buyers.GET("/:handle/card", handlers.GetBuyerCard)
 
 	admin := api.Group("/admin")
 	admin.POST("/login", middleware.AuthRateLimit, adminLogin)
@@ -272,6 +297,10 @@ func main() {
 	adminWaffles.GET("/", listWaffles)
 	adminWaffles.PATCH("/:id", updateWaffle)
 	adminWaffles.POST("/:id/winner", handlers.SetWinnerAPI)
+	adminWaffles.GET("/:id/share-message", handlers.GetWaffleShareMessageAPI)
+	adminWaffles.PATCH("/:id/share-message", handlers.UpdateWaffleShareMessageAPI)
+	adminWaffles.POST("/:id/share-message/render", handlers.RenderWaffleShareMessageAPI)
+	adminWaffles.POST("/:id/share-message/regenerate-card", handlers.RegenerateShareCardAPI)
 
 	adminManagerAPI := admin.Group("/waffles", middleware.RequireAuth, middleware.RequireRole(models.RoleAdmin, models.RoleSuperAdmin))
 	adminManagerAPI.POST("/:id/archive", archiveWaffle)
@@ -295,6 +324,13 @@ func main() {
 	adminPaymentMethods.POST("/", createPaymentMethod)
 	adminPaymentMethods.PATCH("/:id", updatePaymentMethod)
 	adminPaymentMethods.DELETE("/:id", deactivatePaymentMethod)
+
+	adminShareTemplates := admin.Group("/share-templates", middleware.RequireAuth, middleware.RequireRole(models.RoleAdmin, models.RoleSuperAdmin, models.RoleWaffleManager))
+	adminShareTemplates.GET("/", handlers.ListShareTemplatesAPI)
+	adminShareTemplates.POST("/", handlers.CreateShareTemplateAPI)
+	adminShareTemplates.PATCH("/:id", handlers.UpdateShareTemplateAPI)
+	adminShareTemplates.DELETE("/:id", handlers.DeleteShareTemplateAPI)
+	adminShareTemplates.POST("/:id/default", handlers.SetDefaultShareTemplateAPI)
 
 	srv := &http.Server{
 		Addr:              ":" + port,
@@ -324,6 +360,7 @@ func main() {
 	}
 
 	ws.GetHub().Stop()
+	services.CleanupShareCardFonts()
 
 	slog.Info("server stopped")
 }
@@ -443,7 +480,7 @@ func exportAuditCSV(c *gin.Context) {
 func getWaffle(c *gin.Context) {
 	slug := c.Param("slug")
 	waffle, err := services.GetWaffleBySlug(slug)
-	if err != nil {
+	if err != nil || waffle.Archived {
 		c.JSON(http.StatusNotFound, gin.H{"error": "waffle not found"})
 		return
 	}
@@ -981,9 +1018,9 @@ func updateAdmin(c *gin.Context) {
 		targetLevel := roleHierarchy[targetAdmin.Role]
 		newLevel := roleHierarchy[*req.Role]
 		if newLevel < targetLevel {
-	if err := handlers.VerifyPasswordConfirmation(c); err != nil {
-		if err.Error() == "password confirmation required" {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "password confirmation required"})
+			if err := handlers.VerifyPasswordConfirmation(c); err != nil {
+				if err.Error() == "password confirmation required" {
+					c.JSON(http.StatusUnauthorized, gin.H{"error": "password confirmation required"})
 				} else if err.Error() == "invalid password" {
 					c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid password"})
 				} else {
@@ -1163,4 +1200,10 @@ func listUsers(c *gin.Context) {
 
 func boolPtr(b bool) *bool {
 	return &b
+}
+
+// dirExists reports whether path is an existing directory.
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
