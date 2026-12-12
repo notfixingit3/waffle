@@ -7,14 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
--
-
 ### Changed
--
+- **Go 1.26 Upgrade** — Upgraded Go toolchain across `backend/go.mod` (`1.26.10`), `Dockerfile` (`golang:1.26-alpine`), and `.github/workflows/ci.yml` (`go-version: '1.26'` with `check-latest: true`).
+- **Backend Dependencies** — Bumped `github.com/gin-gonic/gin` (`v1.10.0` → `v1.12.0`), `github.com/gin-contrib/cors` (`v1.7.3` → `v1.7.11`), and `golang.org/x/time` (`v0.5.0` → `v0.16.0`) along with required transitive updates.
+- **GitHub Actions Workflows** — Upgraded `actions/checkout` (`v6` → `v7`) and `actions/setup-go` (`v6` → `v7`) across CI and Docker workflows.
 
 ### Fixed
--
+- **CI `govulncheck` Failure** — Pinned `govulncheck` to `v1.11.0` (instead of `@latest`) on Go 1.26 in `.github/workflows/ci.yml` so the `Quality gates` job and subsequent Docker image build run cleanly.
+- **Go Dependency Vulnerabilities (`govulncheck`)** — Bumped `golang.org/x/net` (`v0.62.0` → `v0.64.0`), `golang.org/x/crypto` (`v0.58.0` → `v0.60.0`), and `golang.org/x/image` (`v0.42.0` → `v0.45.0`) (plus transitive `x/sync`, `x/sys`, `x/text` updates) to resolve reachable `GO-2026-7052` along with `GO-2026-7051`, `GO-2026-6222`, `GO-2026-5932`, `GO-2026-5066`, `GO-2026-5062`, and `GO-2026-5061`.
 
 ## [v0.1.23-beta.10] - 2026-07-17
 

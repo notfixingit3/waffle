@@ -7,7 +7,7 @@ RUN npm install tailwindcss @tailwindcss/cli daisyui && \
     npx @tailwindcss/cli -i ./cmd/api/static/css/input.css -o ./cmd/api/static/css/output.css --content="./templates/**/*.html" --content="./cmd/api/static/js/**/*.js" --minify
 
 # Stage 2: Build Go binary
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS builder
 ARG VERSION=dev
 ARG TARGETOS
 ARG TARGETARCH

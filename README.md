@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://docs.docker.com/compose/"><img src="https://img.shields.io/badge/Docker-Compose-blue?logo=docker" alt="Docker" /></a>
-  <a href="https://golang.org/"><img src="https://img.shields.io/badge/Go-1.23-00ADD8?logo=go" alt="Go" /></a>
+  <a href="https://golang.org/"><img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go" alt="Go" /></a>
   <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql" alt="PostgreSQL" /></a>
   <a href="https://github.com/notfixingit3/waffle/pkgs/container/waffle"><img src="https://img.shields.io/badge/ghcr.io-notfixingit3%2Fwaffle-blue?logo=docker&label=GHCR" alt="GHCR" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API"><img src="https://img.shields.io/badge/WebSockets-Live-green?logo=socket.io" alt="WebSockets" /></a>
@@ -165,7 +165,7 @@ The stable channel is currently in production testing. Pin to specific versions 
 | Layer | Technology |
 |-------|------------|
 | Frontend | Go server-side templates + Tailwind CSS + DaisyUI |
-| Backend | Go (Gin), WebSocket hub |
+| Backend | Go 1.26 (Gin), WebSocket hub |
 | Database | PostgreSQL with migrations |
 | DevOps | Docker Compose, multi-stage builds |
 | PWA | Web App Manifest, app icons, standalone display metadata |
