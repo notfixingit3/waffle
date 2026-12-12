@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **CI `govulncheck` Failure** — Pinned `govulncheck` to `v1.11.0` (instead of `@latest`) on Go 1.26 in `.github/workflows/ci.yml` so the `Quality gates` job and subsequent Docker image build run cleanly.
+- **Go Dependency Vulnerabilities (`govulncheck`)** — Bumped `golang.org/x/net` (`v0.62.0` → `v0.64.0`), `golang.org/x/crypto` (`v0.58.0` → `v0.60.0`), and `golang.org/x/image` (`v0.42.0` → `v0.45.0`) (plus transitive `x/sync`, `x/sys`, `x/text` updates) to resolve reachable `GO-2026-7052` along with `GO-2026-7051`, `GO-2026-6222`, `GO-2026-5932`, `GO-2026-5066`, `GO-2026-5062`, and `GO-2026-5061`.
 
 ## [v0.1.23-beta.10] - 2026-07-17
 
