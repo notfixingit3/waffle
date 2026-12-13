@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Docs** - Added TODO.md recording the held Node 25 Dependabot bump (PR #4).
 - **Go 1.26 Upgrade** — Upgraded Go toolchain across `backend/go.mod` (`1.26.10`), `Dockerfile` (`golang:1.26-alpine`), and `.github/workflows/ci.yml` (`go-version: '1.26'` with `check-latest: true`).
 - **Backend Dependencies** — Bumped `github.com/gin-gonic/gin` (`v1.10.0` → `v1.12.0`), `github.com/gin-contrib/cors` (`v1.7.3` → `v1.7.11`), and `golang.org/x/time` (`v0.5.0` → `v0.16.0`) along with required transitive updates.
 - **GitHub Actions Workflows** — Upgraded `actions/checkout` (`v6` → `v7`) and `actions/setup-go` (`v6` → `v7`) across CI and Docker workflows.
