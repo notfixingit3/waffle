@@ -14,6 +14,7 @@ A mobile-first live spot board and admin tracking system. Not a payment processo
 
 - Docker + Docker Compose
 - Go 1.26 backend (Gin) with server-rendered templates + Tailwind CSS
+- Node 24 LTS (`node:24-alpine`) for the Tailwind CSS build stage
 - PostgreSQL
 - WebSockets for live updates
 
