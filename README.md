@@ -164,7 +164,7 @@ The stable channel is currently in production testing. Pin to specific versions 
 
 | Layer | Technology |
 |-------|------------|
-| Frontend | Go server-side templates + Tailwind CSS + DaisyUI |
+| Frontend | Go server-side templates + Tailwind CSS + DaisyUI (Node.js 24 LTS build stage) |
 | Backend | Go 1.26 (Gin), WebSocket hub |
 | Database | PostgreSQL with migrations |
 | DevOps | Docker Compose, multi-stage builds |
