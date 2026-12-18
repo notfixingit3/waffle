@@ -161,6 +161,8 @@ until docker exec pgscratch pg_isready -U syrup -d syrup; do sleep 1; done
 docker exec -i pgscratch pg_restore -U syrup -d syrup --no-owner --exit-on-error < backups/syrup-pg16.dump
 DB_CONTAINER=pgscratch ./scripts/pg-upgrade-check.sh > backups/after-scratch.txt
 diff backups/before.txt backups/after-scratch.txt          # only server_version should differ
+# The scratch container initializes an empty `syrup` database, so a plain restore has nothing to conflict with.
+# If you re-run into the same scratch container, add --clean --if-exists to the pg_restore command.
 docker rm -f pgscratch
 ```
 
@@ -169,11 +171,13 @@ docker rm -f pgscratch
 ```bash
 docker compose stop app postgres        # old volume postgres_data is now idle; do NOT delete it
 git pull                                # compose now points at postgres_data_19 + postgres:19-alpine
-docker compose up -d postgres           # postgres only; keep the app stopped so it does not migrate an empty DB first
+docker compose up -d postgres           # postgres ONLY, never `up -d` without a service name here
 docker compose exec -T postgres pg_isready -U syrup -d syrup
 ```
 
-For a bind-mount setup instead of a named volume: `mv ./pgdata ./pgdata-pg16-backup` and mount a new empty directory at `/var/lib/postgresql`.
+**Bind-mount deployments** (e.g. `./postgres_data:/var/lib/postgresql/data`): with postgres stopped, run `mv ./postgres_data ./postgres_data_pg16_bak` (renaming a directory inside the project directory needs no sudo), then change the mount to a new empty `./postgres_data_19:/var/lib/postgresql`. Keep `./postgres_data_pg16_bak` untouched for rollback.
+
+> **Live compose files may differ from the repo** (bind mounts, extra labels/networks). Edit the live compose file **in place** (image tag and volume mount only) instead of copying the repo's compose file over it. Pull only the new database image with `docker pull postgres:19-alpine`, not a blanket `docker compose pull`.
 
 ### 4. Restore and verify
 
@@ -184,6 +188,8 @@ diff backups/before.txt backups/after.txt                  # only server_version
 docker compose up -d app
 curl -fsS http://localhost:8383/health
 ```
+
+> **Do not start the app before the restore finishes.** On an empty database the app runs its migrations and creates tables, and the restore then fails with "already exists" errors. If that happened (the new volume was initialized and migrated), reset only the new volume as described below, then restore again. As a lighter alternative on a database that only holds migration-created tables, add `--clean --if-exists` to `pg_restore`, which drops and recreates each dumped object (tested to be re-runnable).
 
 Check in `after.txt`: row counts match, 31 indexes, `datcollate`/`datctype` = `en_US.utf8`, `schema_migrations` version unchanged with `dirty = f`.
 

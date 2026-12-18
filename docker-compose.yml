@@ -45,7 +45,8 @@ services:
     restart: unless-stopped
 
 volumes:
-  # Fresh volume for PostgreSQL 19. Never mounted by any service.
-  # Kept declared only so the old PG16 data stays visible and available for rollback (see DEPLOY.md).
+  # OLD PostgreSQL 16 volume. Not mounted by any service; kept declared only so it stays
+  # visible and available for rollback (see DEPLOY.md). Safe to remove once PG19 is proven.
   postgres_data:
+  # PostgreSQL 19 volume, mounted at /var/lib/postgresql by the postgres service.
   postgres_data_19:
