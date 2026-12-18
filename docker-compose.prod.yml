@@ -1,12 +1,13 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # PG18+ images keep data in /var/lib/postgresql/<major>/docker, so mount the parent dir.
+      - postgres_data_19:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -36,4 +37,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  # Fresh volume for PostgreSQL 19. Never mounted by any service.
+  # Kept declared only so the old PG16 data stays visible and available for rollback (see DEPLOY.md).
   postgres_data:
+  postgres_data_19:
