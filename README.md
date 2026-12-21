@@ -83,6 +83,7 @@ Built to work inside Instagram's in-app browser because that's where your buyers
 - **Warm dark theme** — Aligned with projectsyrup.app (amber accent, glass header)
 - **Dual clock footer** — Server UTC time + local browser time with waffle counter
 - **Security hardening** — Secure cookies, login lockout, password policy, CSRF, rate limiting, destructive-action confirmation
+- **CVE scanning** — `security.yml` workflow runs pinned Trivy (filesystem + image) and `govulncheck` on PRs and pushes to `main`, plus weekly on Mondays
 
 ---
 

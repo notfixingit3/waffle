@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **CVE Scanning Workflow** — New `.github/workflows/security.yml` runs pinned Trivy (filesystem + Docker image) and `govulncheck` on PRs and pushes to `main`, plus weekly on Mondays.
+
 ### Changed
 - **PostgreSQL 16 → 19 Upgrade** — `docker-compose.yml` and `docker-compose.prod.yml` now use `postgres:19-alpine` and mount a fresh `postgres_data_19` volume at `/var/lib/postgresql` (required by the PG18+ image layout). The old `postgres_data` volume is no longer mounted and is preserved untouched for rollback. CI service image `postgres:17` → `postgres:19`. Supersedes Dependabot PR #15, which only bumped the image and would have broken existing volumes. **Existing deployments must follow the new dump/restore procedure in `DEPLOY.md` before starting the new stack.**
 - **Upgrade Procedure Tested End to End** — The documented dump/restore flow was exercised with throwaway containers (PG16 with data at `/var/lib/postgresql/data` → `pg_dump -Fc` → `pg_restore --list` → scratch PG19 → fresh PG19 with a volume at `/var/lib/postgresql`); `pg-upgrade-check.sh` output differed only in `server_version`. Docs now cover bind-mount deployments, editing live compose files in place, and not starting the app before the restore. Compose volume comments clarified.
@@ -18,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **GitHub Actions Workflows** — Upgraded `actions/checkout` (`v6` → `v7`) and `actions/setup-go` (`v6` → `v7`) across CI and Docker workflows.
 
 ### Fixed
+- **Go Standard Library CVEs (`govulncheck`)** — Bumped `backend/go.mod` `go` directive from `1.26.10` to `1.26.12` to resolve reachable standard-library vulnerabilities `GO-2026-7052` (`net/http`), `GO-2026-7039` (`mime/multipart`), `GO-2026-7037`, and `GO-2026-6859` (`net/http`).
+- **Alpine Runtime BusyBox CVE (`trivy-image`)** — Added `apk --no-cache upgrade` to the `Dockerfile` Alpine runtime stage before installing `ca-certificates` and `wget`, upgrading `busybox`, `busybox-binsh`, and `ssl_client` to `>= 1.38.0-r12` to resolve `CVE-2026-124747`.
 - **Dependabot PR #4 `Quality gates` Diagnosis** — Confirmed PR #4 failed in `Run govulncheck` because `govulncheck@latest` (v1.11.0) required Go >= 1.26.0 while that branch's CI still ran Go 1.25.14 (`GOTOOLCHAIN=local`), before reaching the Docker build step (its separate `Build and publish` Docker job succeeded). Unrelated to the Node bump; already fixed on `main` by the Go 1.26 upgrade and `govulncheck@v1.11.0` pin.
 - **CI `govulncheck` Failure** — Pinned `govulncheck` to `v1.11.0` (instead of `@latest`) on Go 1.26 in `.github/workflows/ci.yml` so the `Quality gates` job and subsequent Docker image build run cleanly.
 - **Go Dependency Vulnerabilities (`govulncheck`)** — Bumped `golang.org/x/net` (`v0.62.0` → `v0.64.0`), `golang.org/x/crypto` (`v0.58.0` → `v0.60.0`), and `golang.org/x/image` (`v0.42.0` → `v0.45.0`) (plus transitive `x/sync`, `x/sys`, `x/text` updates) to resolve reachable `GO-2026-7052` along with `GO-2026-7051`, `GO-2026-6222`, `GO-2026-5932`, `GO-2026-5066`, `GO-2026-5062`, and `GO-2026-5061`.

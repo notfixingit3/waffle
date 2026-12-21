@@ -24,7 +24,7 @@ RUN export VERSION=$(if [ "${VERSION}" = "dev" ]; then grep 'var Version' cmd/ap
 
 # Stage 3: Runtime
 FROM alpine:latest
-RUN apk --no-cache add ca-certificates wget
+RUN apk --no-cache upgrade && apk --no-cache add ca-certificates wget
 RUN adduser -D appuser
 WORKDIR /app
 COPY --from=builder /app/bin/waffle .

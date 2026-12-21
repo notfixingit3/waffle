@@ -1,6 +1,6 @@
 module github.com/syrup/backend
 
-go 1.26.10
+go 1.26.12
 
 require (
 	github.com/fogleman/gg v1.3.0
