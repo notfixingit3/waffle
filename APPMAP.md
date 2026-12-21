@@ -38,10 +38,11 @@ waffle/
 ├── docs/screenshots/           UI screenshots referenced in README
 ├── docker-compose.yml          Local dev (builds from source, safe defaults)
 ├── docker-compose.prod.yml     Production (pulls from GHCR, no source mount)
-├── Dockerfile                  Multi-stage: node (CSS build) → Go 1.26 builder → minimal runtime
+├── Dockerfile                  Multi-stage: node (CSS build) → Go 1.27 builder → upgraded Alpine runtime
 └── .github/workflows/
     ├── ci.yml                  go test + vet + govulncheck on every push/PR
-    └── docker.yml              Tag-driven Docker build + GHCR push + GitHub Release
+    ├── docker.yml              Tag-driven Docker build + GHCR push + GitHub Release
+    └── security.yml            Pinned Trivy (fs + image) and govulncheck CVE scans
 ```
 
 ---
@@ -253,7 +254,9 @@ Fonts are written to OS temp files once at startup (`sync.Once`) and cleaned up 
 
 ## CI/CD
 
-**CI** (`.github/workflows/ci.yml`) — runs `go test ./...`, `go vet ./...`, `govulncheck@v1.11.0`, and `docker build` on Go 1.26 for every push and PR.
+**CI** (`.github/workflows/ci.yml`) — runs `go test ./...`, `go vet ./...`, `govulncheck@v1.11.0`, and `docker build` on Go 1.26 (`backend/go.mod` specifies `go 1.26.12`) for every push and PR.
+
+**Security** (`.github/workflows/security.yml`) — runs pinned Trivy (`v0.77.0`) filesystem and Docker image scans plus `govulncheck` on PRs and pushes to `main`, weekly on Mondays, and on demand.
 
 **Docker** (`.github/workflows/docker.yml`) — triggers on `v*` tags and branch pushes:
 
