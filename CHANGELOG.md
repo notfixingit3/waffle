@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **CVE Scanning Workflow** — New `.github/workflows/security.yml` runs pinned Trivy (filesystem + Docker image) and `govulncheck` on PRs and pushes to `main`, plus weekly on Mondays.
+
 ### Changed
 - **PostgreSQL 16 → 19 Upgrade** — `docker-compose.yml` and `docker-compose.prod.yml` now use `postgres:19-alpine` and mount a fresh `postgres_data_19` volume at `/var/lib/postgresql` (required by the PG18+ image layout). The old `postgres_data` volume is no longer mounted and is preserved untouched for rollback. CI service image `postgres:17` → `postgres:19`. Supersedes Dependabot PR #15, which only bumped the image and would have broken existing volumes. **Existing deployments must follow the new dump/restore procedure in `DEPLOY.md` before starting the new stack.**
 - **Upgrade Procedure Tested End to End** — The documented dump/restore flow was exercised with throwaway containers (PG16 with data at `/var/lib/postgresql/data` → `pg_dump -Fc` → `pg_restore --list` → scratch PG19 → fresh PG19 with a volume at `/var/lib/postgresql`); `pg-upgrade-check.sh` output differed only in `server_version`. Docs now cover bind-mount deployments, editing live compose files in place, and not starting the app before the restore. Compose volume comments clarified.
